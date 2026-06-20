@@ -269,3 +269,34 @@ pub fn read_workspace_shortcut(
         .ok_or_else(|| CommandError("Missing workspace_id in shortcut".to_string()))?;
     Ok(workspace_id.to_string())
 }
+
+/// Creates a temp .docflowlink file and returns its path for drag-out
+#[tauri::command]
+pub fn prepare_drag_shortcut(
+    db: State<'_, Database>,
+    workspace_id: String,
+) -> Result<String, CommandError> {
+    let ws = crate::db::get_workspace(&db, &workspace_id)?;
+
+    let shortcut = serde_json::json!({
+        "docflow_link": true,
+        "version": 1,
+        "workspace_id": ws.id,
+        "name": ws.name,
+        "caption": ws.caption,
+        "color": ws.color,
+        "file_count": ws.files.len(),
+    });
+
+    let filename = format!("{}.docflowlink", ws.name.replace('/', "-").replace('\\', "-"));
+    let temp_dir = std::env::temp_dir().join("docflow_drag");
+    std::fs::create_dir_all(&temp_dir)
+        .map_err(|e| CommandError(format!("Failed to create temp dir: {}", e)))?;
+    let temp_path = temp_dir.join(&filename);
+
+    std::fs::write(&temp_path, serde_json::to_string_pretty(&shortcut).unwrap())
+        .map_err(|e| CommandError(format!("Failed to write temp shortcut: {}", e)))?;
+
+    Ok(temp_path.to_string_lossy().to_string())
+}
+

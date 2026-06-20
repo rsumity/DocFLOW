@@ -35,7 +35,7 @@ export const ImageRenderer: React.FC<ImageRendererProps> = ({
       }[ext] ||
       'image/png';
 
-    const blob = new Blob([data], { type: mime });
+    const blob = new Blob([data as BlobPart], { type: mime });
     return URL.createObjectURL(blob);
   }, [data, fileName, mimeType]);
 

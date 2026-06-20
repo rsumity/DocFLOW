@@ -96,6 +96,10 @@ export async function readWorkspaceShortcut(filePath: string): Promise<string> {
   return invoke<string>('read_workspace_shortcut', { filePath });
 }
 
+export async function prepareDragShortcut(workspaceId: string): Promise<string> {
+  return invoke<string>('prepare_drag_shortcut', { workspaceId });
+}
+
 export async function openFolderDialog(): Promise<string | null> {
   if (isTauri()) {
     try {
@@ -107,7 +111,7 @@ export async function openFolderDialog(): Promise<string | null> {
       });
       if (result === null || result === undefined) return null;
       if (typeof result === 'string') return result;
-      if (Array.isArray(result) && result.length > 0) {
+      if (Array.isArray(result) && (result as any[]).length > 0) {
         const f = result[0];
         return typeof f === 'string' ? f : (f as any).path || String(f);
       }
@@ -154,7 +158,7 @@ export async function openImportDialog(): Promise<string | null> {
       });
       if (result === null || result === undefined) return null;
       if (typeof result === 'string') return result;
-      if (Array.isArray(result) && result.length > 0) {
+      if (Array.isArray(result) && (result as any[]).length > 0) {
         const f = result[0];
         return typeof f === 'string' ? f : (f as any).path || String(f);
       }
@@ -274,6 +278,10 @@ async function fallbackInvoke<T>(command: string, args?: Record<string, unknown>
         position_y: 50 + Math.random() * 200,
         width: 340,
         height: 400,
+        widget_size: 'medium' as const,
+        is_pinned: false,
+        is_favorited: false,
+        is_archived: false,
         files: [],
       };
       localWorkspaces.push(ws);

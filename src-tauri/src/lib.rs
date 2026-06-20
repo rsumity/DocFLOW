@@ -76,6 +76,7 @@ pub fn run() {
             commands::toggle_archive,
             commands::create_workspace_shortcut,
             commands::read_workspace_shortcut,
+            commands::prepare_drag_shortcut,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

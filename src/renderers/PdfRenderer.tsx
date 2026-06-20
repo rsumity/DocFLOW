@@ -62,7 +62,7 @@ export const PdfRenderer: React.FC<PdfRendererProps> = ({ data, fileName, onLoad
           canvas.style.width = '100%';
           canvas.style.height = 'auto';
 
-          await page.render({ canvasContext: context, viewport }).promise;
+          await page.render({ canvasContext: context, viewport, canvas } as any).promise;
 
           renderedPages.push(canvas);
           setLoadedPages(i);

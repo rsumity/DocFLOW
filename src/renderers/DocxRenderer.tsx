@@ -30,7 +30,7 @@ export const DocxRenderer: React.FC<DocxRendererProps> = ({
           data.byteOffset + data.byteLength
         );
 
-        const result = await mammoth.convertToHtml({ arrayBuffer });
+        const result = await mammoth.convertToHtml({ arrayBuffer: arrayBuffer as ArrayBuffer });
 
         if (!cancelled) {
           setHtml(result.value);

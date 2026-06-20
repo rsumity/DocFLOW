@@ -1,5 +1,6 @@
 // DocFlow V1 — Workspace Card (with widget sizes, pin, fav, archive, drag-drop)
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
+import { prepareDragShortcut } from '../lib/ipc';
 import {
   DndContext,
   closestCenter,
@@ -159,6 +160,19 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
     setShowContextMenu(true);
   };
 
+  // Native drag-out to Finder: creates a .docflowlink temp file
+  const handleDragStartCard = useCallback(async (e: React.DragEvent) => {
+    try {
+      const tempPath = await prepareDragShortcut(workspace.id);
+      // Set file URI for native drop targets (Finder)
+      e.dataTransfer.setData('text/uri-list', `file://${tempPath}`);
+      e.dataTransfer.setData('text/plain', workspace.name);
+      e.dataTransfer.effectAllowed = 'copyLink';
+    } catch (err) {
+      console.warn('[DocFlow] Drag prep failed:', err);
+    }
+  }, [workspace.id, workspace.name]);
+
   // Widget size class
   const sizeClass = `widget-${workspace.widget_size || 'medium'}`;
   const isSmall = workspace.widget_size === 'small';
@@ -188,6 +202,12 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       {/* Card header */}
       <div className="workspace-card-header">
         <div className="workspace-card-title-row">
+          <span
+            className="card-drag-handle"
+            draggable
+            onDragStart={handleDragStartCard}
+            title="Drag to Desktop/Finder to create shortcut"
+          >⠿</span>
           <span className="workspace-card-color" style={{ backgroundColor: workspace.color }} />
           <span className="workspace-card-name">{workspace.name}</span>
           {workspace.is_pinned && <span className="pin-indicator" title="Pinned">📌</span>}
