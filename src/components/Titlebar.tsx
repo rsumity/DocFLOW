@@ -1,11 +1,13 @@
-// DocFlow V1 — Titlebar Component
 import React from 'react';
+import { useTheme } from '../lib/theme';
 
 interface TitlebarProps {
   onNewWorkspace: () => void;
 }
 
 export const Titlebar: React.FC<TitlebarProps> = ({ onNewWorkspace }) => {
+  const { theme, toggleTheme } = useTheme();
+
   const handleClose = async () => {
     try {
       const { getCurrentWindow } = await import('@tauri-apps/api/window');
@@ -65,6 +67,15 @@ export const Titlebar: React.FC<TitlebarProps> = ({ onNewWorkspace }) => {
             <line x1="5" y1="12" x2="19" y2="12" />
           </svg>
           New Workspace
+        </button>
+        {/* Theme toggle */}
+        {/* Theme toggle */}
+        <button className="btn btn-primary btn-sm" onClick={toggleTheme} title="Toggle theme">
+          {theme === 'dark' ? (
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><circle cx="12" cy="12" r="5"/></svg>
+          ) : (
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M12 3v2M12 19v2M5.6 5.6l1.4 1.4M16.9 16.9l1.4 1.4M3 12h2M19 12h2M5.6 18.4l1.4-1.4M16.9 7.1l1.4-1.4"/><circle cx="12" cy="12" r="5" fill="currentColor"/></svg>
+          )}
         </button>
       </div>
     </div>
