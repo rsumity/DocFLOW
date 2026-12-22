@@ -31,60 +31,127 @@ struct ManifestWorkspace {
     color: String,
 }
 
+fn unique_zip_filename(name: &str, used: &mut std::collections::HashSet<String>) -> String {
+    let safe_name = name.replace(['/', '\\'], "_");
+    if used.insert(safe_name.clone()) {
+        return safe_name;
+    }
+
+    let path = std::path::Path::new(&safe_name);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file");
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| format!(".{}", e))
+        .unwrap_or_default();
+
+    let mut counter = 2;
+    loop {
+        let candidate = format!("{} ({}){}", stem, counter, ext);
+        if used.insert(candidate.clone()) {
+            return candidate;
+        }
+        counter += 1;
+    }
+}
+
 pub fn export_workspace(
     database: &Database,
     workspace_id: &str,
     output_path: &str,
+    format: Option<&str>,
+    include_metadata: Option<bool>,
 ) -> Result<String, String> {
     let workspace = db::get_workspace(database, workspace_id)
         .map_err(|e| format!("Failed to get workspace: {}", e))?;
+
+    let export_format = format
+        .map(|f| f.to_lowercase())
+        .unwrap_or_else(|| {
+            if output_path.to_lowercase().ends_with(".zip") {
+                "zip".to_string()
+            } else {
+                "docflow".to_string()
+            }
+        });
+    let keep_metadata = include_metadata.unwrap_or(true);
 
     let file = File::create(output_path).map_err(|e| format!("Failed to create file: {}", e))?;
     let mut zip = ZipWriter::new(file);
     let options = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
-    // Create manifest
-    let manifest = Manifest {
-        version: "1.0".to_string(),
-        workspace: ManifestWorkspace {
-            name: workspace.name.clone(),
-            caption: workspace.caption.clone(),
-            description: workspace.description.clone(),
-            color: workspace.color.clone(),
-        },
-        files: workspace
-            .files
-            .iter()
-            .map(|f| ManifestFile {
-                id: f.id.clone(),
-                file_hash: f.file_hash.clone(),
-                original_name: f.original_name.clone(),
-                file_type: f.file_type.clone(),
-                sequence_order: f.sequence_order,
-                file_size: f.file_size,
-                mime_type: f.mime_type.clone(),
-            })
-            .collect(),
-    };
+    if export_format == "zip" {
+        // Files-only archive: original filenames, no manifest, no caption/metadata
+        let mut used_names = std::collections::HashSet::new();
+        for file_meta in &workspace.files {
+            let (data, _mime) = db::get_file_data(database, &file_meta.file_hash)
+                .map_err(|e| format!("Failed to get file data: {}", e))?;
 
-    let manifest_json =
-        serde_json::to_string_pretty(&manifest).map_err(|e| format!("JSON error: {}", e))?;
+            let entry_name = unique_zip_filename(&file_meta.original_name, &mut used_names);
+            zip.start_file(&entry_name, options)
+                .map_err(|e| format!("ZIP error: {}", e))?;
+            zip.write_all(&data)
+                .map_err(|e| format!("Write error: {}", e))?;
+        }
+    } else {
+        // .docflow package: manifest.json + deduplicated content-addressed blobs
+        let manifest = Manifest {
+            version: "1.0".to_string(),
+            workspace: ManifestWorkspace {
+                name: workspace.name.clone(),
+                caption: if keep_metadata {
+                    workspace.caption.clone()
+                } else {
+                    String::new()
+                },
+                description: if keep_metadata {
+                    workspace.description.clone()
+                } else {
+                    String::new()
+                },
+                color: workspace.color.clone(),
+            },
+            files: workspace
+                .files
+                .iter()
+                .map(|f| ManifestFile {
+                    id: f.id.clone(),
+                    file_hash: f.file_hash.clone(),
+                    original_name: f.original_name.clone(),
+                    file_type: f.file_type.clone(),
+                    sequence_order: f.sequence_order,
+                    file_size: f.file_size,
+                    mime_type: f.mime_type.clone(),
+                })
+                .collect(),
+        };
 
-    zip.start_file("manifest.json", options)
-        .map_err(|e| format!("ZIP error: {}", e))?;
-    zip.write_all(manifest_json.as_bytes())
-        .map_err(|e| format!("Write error: {}", e))?;
+        let manifest_json =
+            serde_json::to_string_pretty(&manifest).map_err(|e| format!("JSON error: {}", e))?;
 
-    // Add files
-    for file_meta in &workspace.files {
-        let (data, _mime) = db::get_file_data(database, &file_meta.file_hash)
-            .map_err(|e| format!("Failed to get file data: {}", e))?;
-
-        let file_path_in_zip = format!("files/{}", file_meta.file_hash);
-        zip.start_file(&file_path_in_zip, options)
+        zip.start_file("manifest.json", options)
             .map_err(|e| format!("ZIP error: {}", e))?;
-        zip.write_all(&data)
+        zip.write_all(manifest_json.as_bytes())
             .map_err(|e| format!("Write error: {}", e))?;
+
+        // Add each unique file blob once (workspaces may intentionally contain duplicate references)
+        let mut written_hashes = std::collections::HashSet::new();
+        for file_meta in &workspace.files {
+            if !written_hashes.insert(file_meta.file_hash.clone()) {
+                continue;
+            }
+            let (data, _mime) = db::get_file_data(database, &file_meta.file_hash)
+                .map_err(|e| format!("Failed to get file data: {}", e))?;
+
+            let file_path_in_zip = format!("files/{}", file_meta.file_hash);
+            zip.start_file(&file_path_in_zip, options)
+                .map_err(|e| format!("ZIP error: {}", e))?;
+            zip.write_all(&data)
+                .map_err(|e| format!("Write error: {}", e))?;
+        }
     }
 
     zip.finish().map_err(|e| format!("ZIP finish error: {}", e))?;

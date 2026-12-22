@@ -1,11 +1,22 @@
 // DocFlow V1 — Tauri IPC Wrappers
 // Wraps Tauri invoke calls for the frontend
 
+import { open as dialogOpen, save as dialogSave } from '@tauri-apps/plugin-dialog';
 import { Workspace, WorkspaceFile } from './types';
 
 // Check if we're running inside Tauri
 // Tauri v2 uses __TAURI_INTERNALS__, v1 used __TAURI__
-const isTauri = () => '__TAURI_INTERNALS__' in window || '__TAURI__' in window;
+export const isTauri = () => '__TAURI_INTERNALS__' in window || '__TAURI__' in window;
+
+function normalizeDialogPaths(result: string | string[] | null): string[] | null {
+  if (result === null || result === undefined) return null;
+  if (typeof result === 'string') return result ? [result] : null;
+  if (Array.isArray(result)) {
+    const paths = result.filter((p): p is string => typeof p === 'string' && p.length > 0);
+    return paths.length > 0 ? paths : null;
+  }
+  return null;
+}
 
 // Dynamic import for Tauri API
 async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -76,10 +87,34 @@ export async function getFileData(fileHash: string): Promise<string> {
   return invoke<string>('get_file_data', { fileHash });
 }
 
+export interface DuplicateMatch {
+  path: string;
+  name: string;
+  matched_name: string;
+  match_type: 'name' | 'content' | 'both';
+}
+
+export async function checkDuplicateFiles(
+  workspaceId: string,
+  filePaths: string[]
+): Promise<DuplicateMatch[]> {
+  return invoke<DuplicateMatch[]>('check_duplicate_files', { workspaceId, filePaths });
+}
+
 // ─── Export Commands ───
 
-export async function exportWorkspace(workspaceId: string, outputPath: string): Promise<string> {
-  return invoke<string>('export_workspace', { workspaceId, outputPath });
+export async function exportWorkspace(
+  workspaceId: string,
+  outputPath: string,
+  format: 'docflow' | 'zip' = 'docflow',
+  includeMetadata: boolean = true
+): Promise<string> {
+  return invoke<string>('export_workspace', {
+    workspaceId,
+    outputPath,
+    format,
+    includeMetadata,
+  });
 }
 
 export async function importWorkspace(filePath: string): Promise<Workspace> {
@@ -100,21 +135,20 @@ export async function prepareDragShortcut(workspaceId: string): Promise<string> 
   return invoke<string>('prepare_drag_shortcut', { workspaceId });
 }
 
+export async function takePendingWorkspace(): Promise<string | null> {
+  if (!isTauri()) return null;
+  return invoke<string | null>('take_pending_workspace');
+}
+
 export async function openFolderDialog(): Promise<string | null> {
   if (isTauri()) {
     try {
-      const { open } = await import('@tauri-apps/plugin-dialog');
-      const result = await open({
+      const result = await dialogOpen({
         directory: true,
         multiple: false,
         title: 'Choose location for workspace shortcut',
       });
-      if (result === null || result === undefined) return null;
       if (typeof result === 'string') return result;
-      if (Array.isArray(result) && (result as any[]).length > 0) {
-        const f = result[0];
-        return typeof f === 'string' ? f : (f as any).path || String(f);
-      }
       return null;
     } catch (err) {
       console.warn('[DocFlow] Folder dialog error:', err);
@@ -147,8 +181,7 @@ export async function toggleArchive(id: string, archived: boolean): Promise<void
 export async function openImportDialog(): Promise<string | null> {
   if (isTauri()) {
     try {
-      const { open } = await import('@tauri-apps/plugin-dialog');
-      const result = await open({
+      const result = await dialogOpen({
         multiple: false,
         title: 'Import DocFlow Workspace',
         filters: [
@@ -156,12 +189,7 @@ export async function openImportDialog(): Promise<string | null> {
           { name: 'ZIP Archive', extensions: ['zip'] },
         ],
       });
-      if (result === null || result === undefined) return null;
       if (typeof result === 'string') return result;
-      if (Array.isArray(result) && (result as any[]).length > 0) {
-        const f = result[0];
-        return typeof f === 'string' ? f : (f as any).path || String(f);
-      }
       return null;
     } catch (err) {
       console.warn('[DocFlow] Import dialog error:', err);
@@ -174,65 +202,35 @@ export async function openImportDialog(): Promise<string | null> {
 // ─── Dialog Helpers ───
 
 export async function openFileDialog(): Promise<string[] | null> {
-  if (isTauri()) {
-    try {
-      console.warn('[DocFlow] Importing dialog plugin...');
-      const { open } = await import('@tauri-apps/plugin-dialog');
-      console.warn('[DocFlow] Opening file dialog...');
-      const result = await open({
-        multiple: true,
-        title: 'Select files to add',
-        filters: [
-          {
-            name: 'Documents',
-            extensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'],
-          },
-          {
-            name: 'All Files',
-            extensions: ['*'],
-          },
-        ],
-      });
-      console.warn('[DocFlow] Dialog result type:', typeof result, 'value:', result);
+  if (!isTauri()) return null;
 
-      if (result === null || result === undefined) return null;
-
-      // Tauri v2 dialog returns string | string[] | null
-      if (typeof result === 'string') {
-        return [result];
-      }
-
-      if (Array.isArray(result)) {
-        // Each item could be a string or an object with a .path property
-        return result.map((f: any) => {
-          if (typeof f === 'string') return f;
-          if (f && typeof f === 'object' && f.path) return f.path;
-          return String(f);
-        }).filter(Boolean);
-      }
-
-      console.warn('[DocFlow] Unexpected dialog result format:', result);
-      return null;
-    } catch (err) {
-      console.warn('[DocFlow] File dialog error:', err);
-      throw err;
-    }
+  try {
+    const result = await dialogOpen({
+      multiple: true,
+      title: 'Select files to add',
+      filters: [
+        {
+          name: 'Documents',
+          extensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'],
+        },
+      ],
+    });
+    return normalizeDialogPaths(result);
+  } catch (err) {
+    console.warn('[DocFlow] File dialog error:', err);
+    throw err;
   }
-  console.warn('[DocFlow] Not in Tauri, returning null');
-  return null;
 }
 
 export async function saveFileDialog(defaultName: string): Promise<string | null> {
   if (isTauri()) {
-    const { save } = await import('@tauri-apps/plugin-dialog');
-    const result = await save({
+    return dialogSave({
       defaultPath: defaultName,
       filters: [
         { name: 'DocFlow Package', extensions: ['docflow'] },
         { name: 'ZIP Archive', extensions: ['zip'] },
       ],
     });
-    return result;
   }
   return null;
 }
@@ -392,6 +390,21 @@ async function fallbackInvoke<T>(command: string, args?: Record<string, unknown>
 
     case 'export_workspace':
       return 'exported' as T;
+
+    case 'check_duplicate_files': {
+      const ws = localWorkspaces.find((w) => w.id === args?.workspaceId);
+      const paths = (args?.filePaths as string[]) || [];
+      if (!ws) return [] as T;
+      const matches: DuplicateMatch[] = [];
+      for (const p of paths) {
+        const name = p.split(/[\\/]/).pop() || p;
+        const hit = ws.files.find((f) => f.original_name.toLowerCase() === name.toLowerCase());
+        if (hit) {
+          matches.push({ path: p, name, matched_name: hit.original_name, match_type: 'name' });
+        }
+      }
+      return matches as T;
+    }
 
     case 'import_workspace':
       return localWorkspaces[0] as T;

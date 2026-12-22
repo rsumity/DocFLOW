@@ -69,21 +69,37 @@ export function useLazyLoader(files: WorkspaceFile[]) {
     }
   }, [loadedFiles]);
 
-  // Load current file + preload next file (lazy loading strategy)
+  // Load current file + adjacent files, and unload distant buffers on large stacks
   useEffect(() => {
     if (sortedFiles.length === 0) return;
 
-    // Load current
     const currentFile = sortedFiles[activeIndex];
     if (currentFile) loadFile(currentFile);
 
-    // Preload next
     const nextFile = sortedFiles[activeIndex + 1];
     if (nextFile) loadFile(nextFile);
 
-    // Also preload previous for smooth scrolling back
     const prevFile = sortedFiles[activeIndex - 1];
     if (prevFile) loadFile(prevFile);
+
+    if (sortedFiles.length > 5) {
+      const keepIds = new Set(
+        sortedFiles
+          .slice(Math.max(0, activeIndex - 2), Math.min(sortedFiles.length, activeIndex + 3))
+          .map((f) => f.id)
+      );
+      setLoadedFiles((prev) => {
+        let changed = false;
+        const next = new Map(prev);
+        next.forEach((entry, id) => {
+          if (!keepIds.has(id) && entry.data) {
+            next.delete(id);
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+    }
   }, [activeIndex, sortedFiles.length]);
 
   // Initial load of first few files

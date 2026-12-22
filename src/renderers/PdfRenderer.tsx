@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 // Import the worker directly — Vite will handle bundling
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { AlertIcon } from '../components/Icons';
 
 // Set worker to local bundled version (not CDN)
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
@@ -94,7 +95,10 @@ export const PdfRenderer: React.FC<PdfRendererProps> = ({ data, fileName, onLoad
   if (error) {
     return (
       <div className="viewer-loading" style={{ flexDirection: 'column', gap: '8px' }}>
-        <span style={{ color: 'var(--color-pdf)' }}>⚠ PDF Error: {error}</span>
+        <span style={{ color: 'var(--color-pdf)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <AlertIcon size={15} />
+          PDF Error: {error}
+        </span>
         <span style={{ color: 'var(--text-tertiary)', fontSize: 'var(--font-size-xs)' }}>
           {fileName} ({data?.length ? `${(data.length / 1024).toFixed(1)} KB` : 'no data'})
         </span>

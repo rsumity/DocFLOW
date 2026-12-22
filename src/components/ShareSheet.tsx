@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { Workspace } from '../lib/types';
 import { exportWorkspace, saveFileDialog } from '../lib/ipc';
+import { CheckIcon, FolderIcon, PackageIcon } from './Icons';
 
 interface ShareSheetProps {
   workspace: Workspace;
@@ -22,7 +23,12 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ workspace, onClose }) =>
       const outputPath = await saveFileDialog(defaultName);
 
       if (outputPath) {
-        await exportWorkspace(workspace.id, outputPath);
+        await exportWorkspace(
+          workspace.id,
+          outputPath,
+          format,
+          format === 'docflow' ? includeMetadata : false
+        );
         setSuccess(true);
         setTimeout(() => onClose(), 1500);
       }
@@ -134,14 +140,18 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ workspace, onClose }) =>
               <button
                 className={`toggle-option ${format === 'docflow' ? 'active' : ''}`}
                 onClick={() => setFormat('docflow')}
+                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
               >
-                📦 .docflow (with metadata)
+                <PackageIcon size={13} />
+                .docflow (with metadata)
               </button>
               <button
                 className={`toggle-option ${format === 'zip' ? 'active' : ''}`}
                 onClick={() => setFormat('zip')}
+                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
               >
-                📁 .zip (files only)
+                <FolderIcon size={13} />
+                .zip (files only)
               </button>
             </div>
           </div>
@@ -163,7 +173,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ workspace, onClose }) =>
                 onChange={(e) => setIncludeMetadata(e.target.checked)}
                 style={{ accentColor: 'var(--accent)' }}
               />
-              Include workspace name, caption & file order
+              Include workspace caption &amp; description
             </label>
           )}
 
@@ -176,9 +186,13 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ workspace, onClose }) =>
               borderRadius: 'var(--radius-md)',
               color: '#22c55e',
               fontSize: 'var(--font-size-sm)',
-              textAlign: 'center',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
             }}>
-              ✓ Workspace exported successfully!
+              <CheckIcon size={14} />
+              Workspace exported successfully!
             </div>
           )}
         </div>

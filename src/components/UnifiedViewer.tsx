@@ -7,6 +7,7 @@ import { ImageRenderer } from '../renderers/ImageRenderer';
 import { ExcelRenderer } from '../renderers/ExcelRenderer';
 import { DocxRenderer } from '../renderers/DocxRenderer';
 import { useLazyLoader } from '../hooks/useLazyLoader';
+import { AlertIcon } from './Icons';
 
 interface UnifiedViewerProps {
   workspace: Workspace;
@@ -108,7 +109,10 @@ export const UnifiedViewer: React.FC<UnifiedViewerProps> = ({
     if (loaded.error) {
       return (
         <div className="viewer-loading" style={{ color: 'var(--color-pdf)' }}>
-          <span>⚠ {loaded.error}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <AlertIcon size={15} />
+            {loaded.error}
+          </span>
           <button className="btn btn-sm" onClick={() => loadFile(file)}>Retry</button>
         </div>
       );

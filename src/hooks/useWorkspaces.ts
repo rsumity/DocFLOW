@@ -62,8 +62,13 @@ export function useWorkspaces() {
   );
 
   const addFiles = useCallback(async (workspaceId: string, filePaths: string[]) => {
+    if (filePaths.length === 0) return [];
+
     try {
       const newFiles = await ipc.addFiles(workspaceId, filePaths);
+      if (newFiles.length === 0) {
+        throw new Error('No files were added. Check that the files exist and are readable.');
+      }
       setWorkspaces((prev) =>
         prev.map((w) =>
           w.id === workspaceId
@@ -73,8 +78,9 @@ export function useWorkspaces() {
       );
       return newFiles;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add files');
-      return [];
+      const message = err instanceof Error ? err.message : 'Failed to add files';
+      setError(message);
+      throw err;
     }
   }, []);
 

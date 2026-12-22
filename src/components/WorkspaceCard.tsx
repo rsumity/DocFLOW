@@ -1,5 +1,5 @@
-// DocFlow V1 — Workspace Card (with widget sizes, pin, fav, archive, drag-drop)
-import React, { useState, useCallback, useRef } from 'react';
+// DocFlow V1 — Workspace Card (SVG icons, inline rename, widget sizes, pin/fav/archive, Finder drop & shortcut)
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { prepareDragShortcut } from '../lib/ipc';
 import {
   DndContext,
@@ -16,7 +16,31 @@ import {
   arrayMove,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Workspace, WorkspaceFile, WidgetSizeType, FILE_TYPE_COLORS, FILE_TYPE_LABELS, formatFileSize } from '../lib/types';
+import {
+  Workspace,
+  WorkspaceFile,
+  WidgetSizeType,
+  FILE_TYPE_COLORS,
+  FILE_TYPE_LABELS,
+  formatFileSize,
+} from '../lib/types';
+import {
+  ArchiveIcon,
+  EditIcon,
+  EyeIcon,
+  GripIcon,
+  LinkIcon,
+  PinIcon,
+  PlusIcon,
+  ShareIcon,
+  SizeIcon,
+  SizeLargeIcon,
+  SizeMediumIcon,
+  SizeSmallIcon,
+  StarIcon,
+  TrashIcon,
+  XIcon,
+} from './Icons';
 
 // Sortable file row wrapper
 const SortableFileRow: React.FC<{
@@ -40,8 +64,15 @@ const SortableFileRow: React.FC<{
 
   return (
     <div ref={setNodeRef} style={style} className="file-row" onClick={onClick}>
-      <button className="file-row-grip" {...attributes} {...listeners} title="Drag to reorder">
-        ⠿
+      <button
+        className="file-row-grip"
+        {...attributes}
+        {...listeners}
+        onClick={(e) => e.stopPropagation()}
+        title="Drag to reorder"
+        aria-label={`Reorder ${file.original_name}`}
+      >
+        <GripIcon size={12} />
       </button>
       <span className="file-row-badge" style={{ backgroundColor: color }}>
         {label}
@@ -52,13 +83,15 @@ const SortableFileRow: React.FC<{
       )}
       <button
         className="file-row-remove"
+        onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
           onRemove();
         }}
         title="Remove file"
+        aria-label={`Remove ${file.original_name}`}
       >
-        ×
+        <XIcon size={11} />
       </button>
     </div>
   );
@@ -80,6 +113,7 @@ interface WorkspaceCardProps {
   onSetWidgetSize?: (id: string, size: WidgetSizeType) => void;
   onFileDrop?: (workspaceId: string, filePaths: string[]) => void;
   onCreateShortcut?: (id: string) => void;
+  dashboardDragProps?: Record<string, any>;
 }
 
 export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
@@ -98,10 +132,37 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
   onSetWidgetSize,
   onFileDrop,
   onCreateShortcut,
+  dashboardDragProps,
 }) => {
   const [isDropHover, setIsDropHover] = useState(false);
   const [showSizeMenu, setShowSizeMenu] = useState(false);
   const [showContextMenu, setShowContextMenu] = useState(false);
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [draftName, setDraftName] = useState(workspace.name);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const dragShortcutPathRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setDraftName(workspace.name);
+  }, [workspace.name]);
+
+  useEffect(() => {
+    if (isRenaming && renameInputRef.current) {
+      renameInputRef.current.focus();
+      renameInputRef.current.select();
+    }
+  }, [isRenaming]);
+
+  // Pre-generate temp .docflowlink path so onDragStart can call setData synchronously
+  const ensureDragShortcutPrepared = useCallback(() => {
+    prepareDragShortcut(workspace.id)
+      .then((path) => {
+        dragShortcutPathRef.current = path;
+      })
+      .catch((err) => {
+        console.warn('[DocFlow] Shortcut pre-prep failed:', err);
+      });
+  }, [workspace.id]);
 
   const sortedFiles = [...workspace.files].sort(
     (a, b) => a.sequence_order - b.sequence_order
@@ -143,11 +204,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       const paths: string[] = [];
       for (let i = 0; i < files.length; i++) {
         const file = files[i] as any;
-        if (file.path) {
-          paths.push(file.path);
-        } else {
-          paths.push(file.name);
-        }
+        paths.push(file.path || file.name);
       }
       if (paths.length > 0 && onFileDrop) {
         onFileDrop(workspace.id, paths);
@@ -160,23 +217,39 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
     setShowContextMenu(true);
   };
 
-  // Native drag-out to Finder: creates a .docflowlink temp file
-  const handleDragStartCard = useCallback(async (e: React.DragEvent) => {
-    try {
-      const tempPath = await prepareDragShortcut(workspace.id);
-      // Set file URI for native drop targets (Finder)
-      e.dataTransfer.setData('text/uri-list', `file://${tempPath}`);
-      e.dataTransfer.setData('text/plain', workspace.name);
+  // Synchronous drag-out using pre-prepared .docflowlink file path
+  const handleDragStartShortcut = useCallback((e: React.DragEvent) => {
+    const tempPath = dragShortcutPathRef.current;
+    if (tempPath) {
+      const fileUrl = encodeURI(`file://${tempPath}`);
+      e.dataTransfer.setData('text/uri-list', fileUrl);
+      e.dataTransfer.setData('DownloadURL', `application/x-docflow-link:${workspace.name}.docflowlink:${fileUrl}`);
+      e.dataTransfer.setData('text/plain', tempPath);
       e.dataTransfer.effectAllowed = 'copyLink';
-    } catch (err) {
-      console.warn('[DocFlow] Drag prep failed:', err);
+    } else {
+      ensureDragShortcutPrepared();
     }
-  }, [workspace.id, workspace.name]);
+  }, [workspace.name, ensureDragShortcutPrepared]);
 
-  // Widget size class
+  const commitRename = () => {
+    const trimmed = draftName.trim();
+    setIsRenaming(false);
+    if (trimmed && trimmed !== workspace.name) {
+      onRename(workspace.id, trimmed, workspace.caption, workspace.description);
+    } else {
+      setDraftName(workspace.name);
+    }
+  };
+
   const sizeClass = `widget-${workspace.widget_size || 'medium'}`;
   const isSmall = workspace.widget_size === 'small';
   const isLarge = workspace.widget_size === 'large';
+
+  const renderSizeOptionIcon = (size: WidgetSizeType) => {
+    if (size === 'small') return <SizeSmallIcon size={13} />;
+    if (size === 'medium') return <SizeMediumIcon size={13} />;
+    return <SizeLargeIcon size={13} />;
+  };
 
   return (
     <div
@@ -190,11 +263,7 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       {/* Drop overlay */}
       {isDropHover && (
         <div className="card-drop-overlay">
-          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-            <polyline points="7 10 12 15 17 10" />
-            <line x1="12" y1="15" x2="12" y2="3" />
-          </svg>
+          <PlusIcon size={28} />
           <span>Drop files here</span>
         </div>
       )}
@@ -202,16 +271,51 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
       {/* Card header */}
       <div className="workspace-card-header">
         <div className="workspace-card-title-row">
-          <span
+          <button
+            type="button"
             className="card-drag-handle"
-            draggable
-            onDragStart={handleDragStartCard}
-            title="Drag to Desktop/Finder to create shortcut"
-          >⠿</span>
+            {...(dashboardDragProps || {})}
+            title="Drag to reorder workspace"
+            aria-label={`Reorder ${workspace.name}`}
+          >
+            <GripIcon size={13} />
+          </button>
           <span className="workspace-card-color" style={{ backgroundColor: workspace.color }} />
-          <span className="workspace-card-name">{workspace.name}</span>
-          {workspace.is_pinned && <span className="pin-indicator" title="Pinned">📌</span>}
-          {workspace.is_favorited && <span className="fav-indicator" title="Favorite">⭐</span>}
+          {isRenaming ? (
+            <input
+              ref={renameInputRef}
+              className="workspace-name-input"
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+              onBlur={commitRename}
+              onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitRename();
+                if (e.key === 'Escape') {
+                  setDraftName(workspace.name);
+                  setIsRenaming(false);
+                }
+              }}
+            />
+          ) : (
+            <span
+              className="workspace-card-name"
+              onDoubleClick={() => setIsRenaming(true)}
+              title="Double-click to rename"
+            >
+              {workspace.name}
+            </span>
+          )}
+          {workspace.is_pinned && (
+            <span className="pin-indicator" title="Pinned">
+              <PinIcon size={12} filled />
+            </span>
+          )}
+          {workspace.is_favorited && (
+            <span className="fav-indicator" title="Favorite">
+              <StarIcon size={12} filled />
+            </span>
+          )}
         </div>
 
         <div className="workspace-card-actions">
@@ -219,14 +323,12 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
           <div className="size-selector">
             <button
               className="btn-icon"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={() => setShowSizeMenu(!showSizeMenu)}
               title="Widget size"
+              aria-label="Widget size"
             >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="2" y="2" width="20" height="20" rx="2" />
-                <line x1="12" y1="2" x2="12" y2="22" />
-                <line x1="2" y1="12" x2="22" y2="12" />
-              </svg>
+              <SizeIcon size={13} />
             </button>
             {showSizeMenu && (
               <div className="size-menu">
@@ -239,21 +341,22 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
                       setShowSizeMenu(false);
                     }}
                   >
-                    {size === 'small' && '▫'}
-                    {size === 'medium' && '▪'}
-                    {size === 'large' && '⬛'}
-                    {' '}{size.charAt(0).toUpperCase() + size.slice(1)}
+                    {renderSizeOptionIcon(size)}
+                    <span>{size.charAt(0).toUpperCase() + size.slice(1)}</span>
                   </button>
                 ))}
               </div>
             )}
           </div>
 
-          <button className="btn-icon" onClick={() => onOpen(workspace)} title="Open viewer">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
+          <button
+            className="btn-icon"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onOpen(workspace)}
+            title="Open workspace viewer"
+            aria-label={`Open ${workspace.name}`}
+          >
+            <EyeIcon size={14} />
           </button>
         </div>
       </div>
@@ -295,11 +398,15 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
             </SortableContext>
           </DndContext>
 
-          <div className="add-file-zone" onClick={() => onAddFiles(workspace.id)}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
+          <div
+            className="add-file-zone"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onAddFiles(workspace.id);
+            }}
+          >
+            <PlusIcon size={14} />
             Add files
           </div>
         </div>
@@ -307,31 +414,66 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
 
       {/* Card footer with actions */}
       <div className="workspace-card-footer">
-        <button className="btn-icon" onClick={() => onTogglePin?.(workspace.id)} title={workspace.is_pinned ? 'Unpin' : 'Pin'}>
-          📌
+        <button
+          className={`btn-icon ${workspace.is_pinned ? 'is-active' : ''}`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => onTogglePin?.(workspace.id)}
+          title={workspace.is_pinned ? 'Unpin' : 'Pin to top'}
+          aria-label={workspace.is_pinned ? 'Unpin workspace' : 'Pin workspace'}
+        >
+          <PinIcon size={13} filled={workspace.is_pinned} />
         </button>
-        <button className="btn-icon" onClick={() => onToggleFavorite?.(workspace.id)} title={workspace.is_favorited ? 'Unfavorite' : 'Favorite'}>
-          {workspace.is_favorited ? '⭐' : '☆'}
+        <button
+          className={`btn-icon ${workspace.is_favorited ? 'is-favorite' : ''}`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => onToggleFavorite?.(workspace.id)}
+          title={workspace.is_favorited ? 'Remove from favorites' : 'Add to favorites'}
+          aria-label={workspace.is_favorited ? 'Remove from favorites' : 'Add to favorites'}
+        >
+          <StarIcon size={13} filled={workspace.is_favorited} />
         </button>
-        <button className="btn-icon" onClick={() => onShare(workspace)} title="Share">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8" />
-            <polyline points="16 6 12 2 8 6" />
-            <line x1="12" y1="2" x2="12" y2="15" />
-          </svg>
+        <button
+          className="btn-icon"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => onShare(workspace)}
+          title="Share or export workspace"
+          aria-label={`Share ${workspace.name}`}
+        >
+          <ShareIcon size={13} />
         </button>
         <div style={{ flex: 1 }} />
-        <button className="btn-icon" onClick={() => onCreateShortcut?.(workspace.id)} title="Save Shortcut to Finder">
-          📎
+        <button
+          className="btn-icon"
+          draggable
+          onMouseEnter={ensureDragShortcutPrepared}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            ensureDragShortcutPrepared();
+          }}
+          onDragStart={handleDragStartShortcut}
+          onClick={() => onCreateShortcut?.(workspace.id)}
+          title="Save shortcut to Finder (or drag out)"
+          aria-label={`Save shortcut for ${workspace.name}`}
+        >
+          <LinkIcon size={13} />
         </button>
-        <button className="btn-icon" onClick={() => onToggleArchive?.(workspace.id)} title={workspace.is_archived ? 'Unarchive' : 'Archive'}>
-          📦
+        <button
+          className="btn-icon"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => onToggleArchive?.(workspace.id)}
+          title={workspace.is_archived ? 'Unarchive' : 'Move to archive'}
+          aria-label={workspace.is_archived ? 'Unarchive workspace' : 'Archive workspace'}
+        >
+          <ArchiveIcon size={13} />
         </button>
-        <button className="btn-icon btn-danger" onClick={() => onDelete(workspace.id)} title="Delete">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <polyline points="3 6 5 6 21 6" />
-            <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
-          </svg>
+        <button
+          className="btn-icon btn-danger"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => onDelete(workspace.id)}
+          title="Delete workspace"
+          aria-label={`Delete ${workspace.name}`}
+        >
+          <TrashIcon size={13} />
         </button>
       </div>
 
@@ -340,23 +482,39 @@ export const WorkspaceCard: React.FC<WorkspaceCardProps> = ({
         <>
           <div className="context-menu-overlay" onClick={() => setShowContextMenu(false)} />
           <div className="context-menu">
-            <button onClick={() => { onOpen(workspace); setShowContextMenu(false); }}>Open</button>
-            <button onClick={() => { onAddFiles(workspace.id); setShowContextMenu(false); }}>Add Files</button>
+            <button onClick={() => { onOpen(workspace); setShowContextMenu(false); }}>
+              <EyeIcon size={13} /> Open Workspace
+            </button>
+            <button onClick={() => { setIsRenaming(true); setShowContextMenu(false); }}>
+              <EditIcon size={13} /> Rename
+            </button>
+            <button onClick={() => { onAddFiles(workspace.id); setShowContextMenu(false); }}>
+              <PlusIcon size={13} /> Add Files
+            </button>
             <hr />
             <button onClick={() => { onTogglePin?.(workspace.id); setShowContextMenu(false); }}>
+              <PinIcon size={13} filled={workspace.is_pinned} />
               {workspace.is_pinned ? 'Unpin' : 'Pin to Desktop'}
             </button>
             <button onClick={() => { onToggleFavorite?.(workspace.id); setShowContextMenu(false); }}>
+              <StarIcon size={13} filled={workspace.is_favorited} />
               {workspace.is_favorited ? 'Remove from Favorites' : 'Add to Favorites'}
             </button>
             <hr />
-            <button onClick={() => { onShare(workspace); setShowContextMenu(false); }}>Share</button>
-            <button onClick={() => { onCreateShortcut?.(workspace.id); setShowContextMenu(false); }}>Save Shortcut to Finder</button>
+            <button onClick={() => { onShare(workspace); setShowContextMenu(false); }}>
+              <ShareIcon size={13} /> Share / Export
+            </button>
+            <button onClick={() => { onCreateShortcut?.(workspace.id); setShowContextMenu(false); }}>
+              <LinkIcon size={13} /> Save Shortcut to Finder
+            </button>
             <button onClick={() => { onToggleArchive?.(workspace.id); setShowContextMenu(false); }}>
+              <ArchiveIcon size={13} />
               {workspace.is_archived ? 'Unarchive' : 'Move to Archive'}
             </button>
             <hr />
-            <button className="danger" onClick={() => { onDelete(workspace.id); setShowContextMenu(false); }}>Delete</button>
+            <button className="danger" onClick={() => { onDelete(workspace.id); setShowContextMenu(false); }}>
+              <TrashIcon size={13} /> Delete
+            </button>
           </div>
         </>
       )}

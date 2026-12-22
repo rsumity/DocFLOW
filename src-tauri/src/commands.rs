@@ -167,13 +167,24 @@ pub fn update_widget_position(
     Ok(())
 }
 
+/// Holds a workspace ID opened via Finder / CLI before the webview is ready
+pub struct PendingWorkspace(pub std::sync::Mutex<Option<String>>);
+
 #[tauri::command]
 pub fn export_workspace(
     db: State<'_, Database>,
     workspace_id: String,
     output_path: String,
+    format: Option<String>,
+    include_metadata: Option<bool>,
 ) -> Result<String, CommandError> {
-    let result = export::export_workspace(&db, &workspace_id, &output_path)?;
+    let result = export::export_workspace(
+        &db,
+        &workspace_id,
+        &output_path,
+        format.as_deref(),
+        include_metadata,
+    )?;
     Ok(result)
 }
 
@@ -299,4 +310,73 @@ pub fn prepare_drag_shortcut(
 
     Ok(temp_path.to_string_lossy().to_string())
 }
+
+#[derive(Debug, serde::Serialize)]
+pub struct DuplicateMatch {
+    pub path: String,
+    pub name: String,
+    pub matched_name: String,
+    pub match_type: String, // "name" | "content" | "both"
+}
+
+/// Checks candidate file paths against an existing workspace by filename OR SHA-256 content hash
+#[tauri::command]
+pub fn check_duplicate_files(
+    db: State<'_, Database>,
+    workspace_id: String,
+    file_paths: Vec<String>,
+) -> Result<Vec<DuplicateMatch>, CommandError> {
+    let ws = crate::db::get_workspace(&db, &workspace_id)?;
+    let mut matches = Vec::new();
+
+    for path in &file_paths {
+        let name = std::path::Path::new(path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(path)
+            .to_string();
+
+        let hash_opt = file_manager::compute_file_hash(path).ok();
+
+        let name_hit = ws
+            .files
+            .iter()
+            .find(|f| f.original_name.eq_ignore_ascii_case(&name));
+        let hash_hit = hash_opt
+            .as_ref()
+            .and_then(|h| ws.files.iter().find(|f| f.file_hash == *h));
+
+        if name_hit.is_some() || hash_hit.is_some() {
+            let match_type = match (name_hit.is_some(), hash_hit.is_some()) {
+                (true, true) => "both",
+                (true, false) => "name",
+                (false, true) => "content",
+                _ => unreachable!(),
+            };
+            let matched_name = hash_hit
+                .or(name_hit)
+                .map(|f| f.original_name.clone())
+                .unwrap_or_else(|| name.clone());
+
+            matches.push(DuplicateMatch {
+                path: path.clone(),
+                name,
+                matched_name,
+                match_type: match_type.to_string(),
+            });
+        }
+    }
+
+    Ok(matches)
+}
+
+/// Returns and clears any workspace ID queued during cold launch from a .docflowlink file
+#[tauri::command]
+pub fn take_pending_workspace(
+    pending: State<'_, PendingWorkspace>,
+) -> Result<Option<String>, CommandError> {
+    let mut guard = pending.0.lock().unwrap();
+    Ok(guard.take())
+}
+
 
