@@ -692,11 +692,20 @@ html.window-maximized .app-shell {
 .viewer-sidebar-item {
   display: flex;
   align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-sm) var(--space-lg);
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md) var(--space-sm) var(--space-sm);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background var(--transition-fast), border-color var(--transition-fast), opacity var(--transition-fast);
   border-left: 3px solid transparent;
+  user-select: none;
+}
+
+.viewer-sidebar-item.is-sortable {
+  cursor: grab;
+}
+
+.viewer-sidebar-item.is-sortable:active {
+  cursor: grabbing;
 }
 
 .viewer-sidebar-item:hover {
@@ -706,6 +715,31 @@ html.window-maximized .app-shell {
 .viewer-sidebar-item.active {
   background: var(--accent-surface);
   border-left-color: var(--accent);
+}
+
+.viewer-sidebar-item.is-dragging {
+  opacity: 0.65;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  border-radius: var(--radius-sm);
+  z-index: 10;
+  position: relative;
+}
+
+.viewer-sidebar-item-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  opacity: 0.35;
+  flex-shrink: 0;
+  transition: opacity var(--transition-fast), color var(--transition-fast);
+}
+
+.viewer-sidebar-item:hover .viewer-sidebar-item-grip,
+.viewer-sidebar-item.is-dragging .viewer-sidebar-item-grip {
+  opacity: 1;
+  color: var(--text-secondary);
 }
 
 .viewer-sidebar-item-icon {

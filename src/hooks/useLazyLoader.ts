@@ -163,6 +163,7 @@ export function useLazyLoader(files: WorkspaceFile[]) {
     sortedFiles,
     loadedFiles,
     activeIndex,
+    setActiveIndex,
     registerSection,
     jumpTo,
     goNext,

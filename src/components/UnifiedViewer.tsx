@@ -14,6 +14,7 @@ interface UnifiedViewerProps {
   initialFileIndex?: number;
   singleFileId?: string; // If set, show only this file
   onClose: () => void;
+  onReorderFiles?: (workspaceId: string, fileIds: string[]) => void;
 }
 
 export const UnifiedViewer: React.FC<UnifiedViewerProps> = ({
@@ -21,6 +22,7 @@ export const UnifiedViewer: React.FC<UnifiedViewerProps> = ({
   initialFileIndex = 0,
   singleFileId,
   onClose,
+  onReorderFiles,
 }) => {
   const [sidebarOpen, setSidebarOpen] = useState(!singleFileId);
   const [isPresenting, setIsPresenting] = useState(false);
@@ -35,6 +37,7 @@ export const UnifiedViewer: React.FC<UnifiedViewerProps> = ({
     sortedFiles,
     loadedFiles,
     activeIndex,
+    setActiveIndex,
     registerSection,
     jumpTo,
     goNext,
@@ -42,6 +45,21 @@ export const UnifiedViewer: React.FC<UnifiedViewerProps> = ({
     handleScroll,
     loadFile,
   } = useLazyLoader(filesToShow);
+
+  const handleReorder = useCallback(
+    (fileIds: string[]) => {
+      if (!onReorderFiles) return;
+      const currentFileId = sortedFiles[activeIndex]?.id;
+      onReorderFiles(workspace.id, fileIds);
+      if (currentFileId) {
+        const nextIdx = fileIds.indexOf(currentFileId);
+        if (nextIdx !== -1 && nextIdx !== activeIndex) {
+          setActiveIndex(nextIdx);
+        }
+      }
+    },
+    [onReorderFiles, sortedFiles, activeIndex, workspace.id, setActiveIndex]
+  );
 
   // Jump to initial file
   useEffect(() => {
@@ -207,6 +225,7 @@ export const UnifiedViewer: React.FC<UnifiedViewerProps> = ({
           isOpen={sidebarOpen}
           onToggle={() => setSidebarOpen(false)}
           onJumpTo={jumpTo}
+          onReorder={singleFileId ? undefined : handleReorder}
         />
 
         <div

@@ -533,10 +533,14 @@ const App: React.FC = () => {
 
       {viewerState && (
         <UnifiedViewer
-          workspace={viewerState.workspace}
+          workspace={
+            workspaces.find((w) => w.id === viewerState.workspace.id) ||
+            viewerState.workspace
+          }
           initialFileIndex={viewerState.fileIndex}
           singleFileId={viewerState.singleFileId}
           onClose={handleCloseViewer}
+          onReorderFiles={handleReorderFiles}
         />
       )}
 
